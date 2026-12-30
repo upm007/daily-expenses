@@ -812,7 +812,7 @@ function valueBars(box,items,opts){
   opts=opts||{}; box.innerHTML="";
   if(!items.length){ box.appendChild(el("div","empty-chart",opts.empty||"Nothing to show yet.")); return; }
   const max=Math.max(...items.map(i=>Math.max(i.value,i.markValue||0)))||1, total=sum(items,i=>i.value);
-  if(opts.expand) box.appendChild(el("p","vb-tap","Tap a bar to see its entries."));
+  if(opts.expand&&!opts.expand.noHint) box.appendChild(el("p","vb-tap","Tap a bar to see its entries."));
   items.forEach(it=>{
     const exp=opts.expand&&it.key!=null, r=el(exp?"button":"div","vb"); if(exp){ r.type="button"; r.setAttribute("aria-expanded",opts.expand.open.has(it.key)?"true":"false"); } const v=el("span","val",(it.sign||"")+fmt(it.value)); if(opts.pct&&total) v.appendChild(el("em",null,Math.round(it.value/total*100)+"%"));
     if(it.valColor) v.style.color=it.valColor;
@@ -987,6 +987,7 @@ function loanRow(l){
   acts.appendChild(editLink("Edit",()=>openEdit2("loan",l)));
   d.append(t,tr,info,acts); return d;
 }
+const openPeople=new Set();
 function renderLoan(){
   const open=settings.loans.filter(l=>!l.closed), closed=settings.loans.filter(l=>l.closed);
   const lent=open.filter(l=>l.kind==="lent"), bor=open.filter(l=>l.kind!=="lent");
@@ -998,10 +999,11 @@ function renderLoan(){
   const pl=Object.values(people).map(p=>({...p,net:(p.lent-p.back)-(p.borrowed-p.repaid)})).sort((a,b)=>Math.abs(b.net)-Math.abs(a.net));
   const lp=$("l-people"); lp.innerHTML="";
   const mk=p=>{ const parts=[]; if(p.lent) parts.push("Lent "+fmt(p.lent)+", got back "+fmt(p.back)); if(p.borrowed) parts.push((p.bank?"Loan ":"Borrowed ")+fmt(p.borrowed)+", repaid "+fmt(p.repaid));
-    return {label:p.name,value:Math.abs(p.net),color:p.net>0?"var(--good)":"var(--crit)",valColor:p.net>0?"var(--good)":"var(--crit)",sub:parts.join(" · ")+(p.n>1?" · "+p.n+" loans":"")}; };
+    return {key:p.name.trim().toLowerCase(),label:p.name,value:Math.abs(p.net),color:p.net>0?"var(--good)":"var(--crit)",valColor:p.net>0?"var(--good)":"var(--crit)",sub:parts.join(" · ")+(p.n>1?" · "+p.n+" loans":"")}; };
   const groups=[["Owes you",pl.filter(p=>p.net>=0.5),"Total owed to you"],["You owe",pl.filter(p=>p.net<=-0.5),"Total you owe"]];
   if(!pl.length) lp.appendChild(el("div","empty-chart","No loans yet. Tap + Add below to record money you lent or borrowed."));
-  groups.forEach(([h,list,tl])=>{ if(!list.length) return; const g=el("div","vb-group"); g.appendChild(el("div","vb-h",h)); const inner=el("div"); valueBars(inner,list.map(mk),{totalLabel:tl}); g.appendChild(inner); lp.appendChild(g); });
+  let hinted=false;
+  groups.forEach(([h,list,tl])=>{ if(!list.length) return; const noHint=hinted; hinted=true; const g=el("div","vb-group"); g.appendChild(el("div","vb-h",h)); const inner=el("div"); valueBars(inner,list.map(mk),{totalLabel:tl,expand:{noHint,open:openPeople,entries:k=>{ const ids=new Set(settings.loans.filter(x=>x.name.trim().toLowerCase()===k).map(x=>x.id)); return entries.filter(e=>e.type==="loan"&&ids.has(e.loanId)); }}}); g.appendChild(inner); lp.appendChild(g); });
   const done=pl.filter(p=>Math.abs(p.net)<0.5);
   if(done.length) lp.appendChild(el("p","hint","Settled: "+done.map(p=>p.name).join(", ")));
   hbars($("l-chart"),open.map(l=>{ const b=loanBalance(l); return {label:l.name,total:b.total,paid:b.paid,left:Math.max(0,b.left)}; }));
