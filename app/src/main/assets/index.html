@@ -99,6 +99,13 @@ main{padding:14px 14px 0;display:block}
 .vb .trk i{display:block;height:100%;border-radius:6px}
 .vb .trk b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink);border-radius:1px}
 .vb small{grid-column:1 / -1;color:var(--muted);font-size:12px;margin-top:-1px}
+button.vb{width:100%;background:none;border:0;padding:7px 0;text-align:left;cursor:pointer}
+button.vb .nm::after{content:"›";display:inline-block;margin-left:6px;color:var(--muted);transition:transform .2s}
+button.vb[aria-expanded="true"] .nm::after{transform:rotate(90deg)}
+.vb-list{padding:4px 0 8px}
+.vb-list .item{margin-bottom:5px;padding:9px 10px}
+.vb-list .ini{width:30px;height:30px;font-size:10px}
+.vb-tap{font-size:12px;color:var(--muted);margin:-4px 0 6px}
 .vb-h{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:4px 0 2px}
 .vb-group+.vb-group{margin-top:16px}
 .vb-total{display:flex;justify-content:space-between;font-weight:800;border-top:1px solid var(--line);margin-top:6px;padding-top:10px;font-size:14px}
@@ -805,12 +812,20 @@ function valueBars(box,items,opts){
   opts=opts||{}; box.innerHTML="";
   if(!items.length){ box.appendChild(el("div","empty-chart",opts.empty||"Nothing to show yet.")); return; }
   const max=Math.max(...items.map(i=>Math.max(i.value,i.markValue||0)))||1, total=sum(items,i=>i.value);
+  if(opts.expand) box.appendChild(el("p","vb-tap","Tap a bar to see its entries."));
   items.forEach(it=>{
-    const r=el("div","vb"); const v=el("span","val",(it.sign||"")+fmt(it.value)); if(opts.pct&&total) v.appendChild(el("em",null,Math.round(it.value/total*100)+"%"));
+    const exp=opts.expand&&it.key!=null, r=el(exp?"button":"div","vb"); if(exp){ r.type="button"; r.setAttribute("aria-expanded",opts.expand.open.has(it.key)?"true":"false"); } const v=el("span","val",(it.sign||"")+fmt(it.value)); if(opts.pct&&total) v.appendChild(el("em",null,Math.round(it.value/total*100)+"%"));
     if(it.valColor) v.style.color=it.valColor;
     const trk=el("div","trk"), f=el("i"); f.style.width=Math.max(1.5,it.value/max*100)+"%"; f.style.background=it.color; trk.appendChild(f);
     if(it.markValue){ const m=el("b"); m.style.left="calc("+Math.min(100,it.markValue/max*100)+"% - 1px)"; m.title="Budget"; trk.appendChild(m); }
     r.append(el("span","nm",it.label),v,trk); if(it.sub) r.appendChild(el("small",null,it.sub)); box.appendChild(r);
+    if(exp){
+      const lst=el("div","vb-list"); lst.hidden=!opts.expand.open.has(it.key);
+      const fill=()=>{ lst.innerHTML=""; opts.expand.entries(it.key).sort((a,b)=>b.date.localeCompare(a.date)||(b.createdAt||0)-(a.createdAt||0)).forEach(e=>{ const row=itemRow(e); const sm=row.querySelector("small"); if(sm) sm.textContent=[niceDate(e.date),sm.textContent].filter(Boolean).join(" · "); lst.appendChild(row); }); };
+      if(!lst.hidden) fill();
+      r.addEventListener("click",()=>{ const o=opts.expand.open; if(o.has(it.key)){ o.delete(it.key); lst.hidden=true; r.setAttribute("aria-expanded","false"); } else { o.add(it.key); fill(); lst.hidden=false; r.setAttribute("aria-expanded","true"); } });
+      box.appendChild(lst);
+    }
   });
   if(opts.totalLabel){ const t=el("div","vb-total"); t.append(el("span",null,opts.totalLabel),el("span",null,fmt(total))); box.appendChild(t); }
 }
@@ -889,7 +904,9 @@ function renderHome(){
   if(!rec.length){ box.appendChild(el("div","empty","Nothing yet this month. Tap the + button to add an expense, income, loan or investment.")); }
   rec.forEach(e=>box.appendChild(itemRow(e)));
 }
+const openPay=new Set(), openCat=new Set(); let openMonth=null;
 function renderExp(){
+  if(openMonth!==curMonth){ openPay.clear(); openCat.clear(); openMonth=curMonth; }
   const l=inMonth(curMonth).filter(e=>e.type==="exp"), total=sum(l);
   const prev=sum(inMonth(addMonths(curMonth,-1)).filter(e=>e.type==="exp"));
   $("e-total").textContent=fmt(total);
@@ -902,12 +919,12 @@ function renderExp(){
   const anyBudget=ids.some(id=>{ const c=catById(id); return Number(c.budget)>0&&!G[c.group].yearly; });
   $("e-bars-note").textContent= anyBudget? "| = budget" : "";
   valueBars($("e-bars"),ids.map(id=>{ const c=catById(id), b=!G[c.group].yearly? Number(c.budget)||0 : 0;
-    return {label:c.name,value:by[id],color:catColor(id),markValue:b,valColor:b&&by[id]>b?"var(--crit)":"",
+    return {key:id,label:c.name,value:by[id],color:catColor(id),markValue:b,valColor:b&&by[id]>b?"var(--crit)":"",
       sub:cnt[id]+" entr"+(cnt[id]>1?"ies":"y")+(b? " · budget "+fmt(b)+(by[id]>b?" · over by "+fmt(by[id]-b):" · "+fmt(b-by[id])+" left") : "")}; }),
-    {pct:true,totalLabel:"Total spent",empty:"No expenses in "+monthLabel(curMonth,true)+" yet."});
+    {pct:true,totalLabel:"Total spent",empty:"No expenses in "+monthLabel(curMonth,true)+" yet.",expand:{open:openCat,entries:k=>l.filter(e=>e.catId===k)}});
   const PAYC={Card:"var(--c3)",Cash:"var(--c5)",Mobile:"var(--c4)",Bank:"var(--c8)"};
-  const pays=PAY_EXP.map(pw=>{ const li=l.filter(e=>e.paidWith===pw); return {label:pw,value:sum(li),color:PAYC[pw],sub:li.length+" entr"+(li.length===1?"y":"ies")}; }).filter(x=>x.value>0).sort((a,b)=>b.value-a.value);
-  const ep=$("e-pay"); valueBars(ep,pays,{pct:true,totalLabel:"Total spent",empty:"No expenses in "+monthLabel(curMonth,true)+" yet."});
+  const pays=PAY_EXP.map(pw=>{ const li=l.filter(e=>e.paidWith===pw); return {key:pw,label:pw,value:sum(li),color:PAYC[pw],sub:li.length+" entr"+(li.length===1?"y":"ies")}; }).filter(x=>x.value>0).sort((a,b)=>b.value-a.value);
+  const ep=$("e-pay"); valueBars(ep,pays,{pct:true,totalLabel:"Total spent",expand:{open:openPay,entries:k=>l.filter(e=>e.paidWith===k)},empty:"No expenses in "+monthLabel(curMonth,true)+" yet."});
   if(pays.length){ const upto= curMonth===monthKey(todayStr())? todayStr() : curMonth+"-31"; ep.appendChild(el("p","hint","Cash in wallet "+(curMonth===monthKey(todayStr())?"now":"at month end")+": "+fmt(walletAt(upto))+". Card spending is usually paid with next month's card bill.")); }
   const n=dim(curMonth), vals=[...Array(n)].map((_,i)=>sum(l.filter(e=>Number(e.date.slice(8))===i+1)));
   const today=isCur? new Date().getDate()-1 : -1;
