@@ -91,6 +91,17 @@ main{padding:14px 14px 0;display:block}
 .chart text{fill:var(--muted);font-size:10px;font-family:var(--font)}
 .keyrow{display:flex;gap:14px;font-size:12.5px;color:var(--muted);font-weight:600;margin-top:6px}
 .keyrow i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.vb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:7px 0}
+.vb .nm{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vb .val{font-size:13.5px;font-weight:800;white-space:nowrap;text-align:right}
+.vb .val em{font-style:normal;color:var(--muted);font-weight:600;font-size:12px;margin-left:4px}
+.vb .trk{grid-column:1 / -1;height:12px;background:var(--line);border-radius:6px;overflow:hidden;position:relative}
+.vb .trk i{display:block;height:100%;border-radius:6px}
+.vb .trk b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink);border-radius:1px}
+.vb small{grid-column:1 / -1;color:var(--muted);font-size:12px;margin-top:-1px}
+.vb-h{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:4px 0 2px}
+.vb-group+.vb-group{margin-top:16px}
+.vb-total{display:flex;justify-content:space-between;font-weight:800;border-top:1px solid var(--line);margin-top:6px;padding-top:10px;font-size:14px}
 .empty-chart{color:var(--muted);text-align:center;padding:24px 8px;font-size:13.5px;line-height:1.5}
 
 /* bars */
@@ -299,6 +310,8 @@ select.text-in{padding:11px 10px}
         </div>
       </div>
       <div class="card"><h2>By category</h2><div id="e-donut"></div></div>
+      <div class="card"><h2>Category totals <small id="e-bars-note"></small></h2><div id="e-bars"></div></div>
+      <div class="card"><h2>How you paid</h2><div id="e-pay"></div></div>
       <div class="card"><h2>Day by day</h2><div class="chart" id="e-daily"></div></div>
       <div class="card"><h2>Budgets <button class="link-btn" data-go="settings">Edit budgets</button></h2><div id="e-budgets"></div></div>
       <div><div id="e-list"></div></div>
@@ -342,6 +355,7 @@ select.text-in{padding:11px 10px}
           <div class="stat"><span class="label">You owe</span><b id="l-owe" style="color:var(--crit)">0</b><small id="l-owe-n"></small></div>
         </div>
       </div>
+      <div class="card"><h2>Summary by person</h2><div id="l-people"></div></div>
       <div class="card"><h2>Repayment progress</h2><div class="chart" id="l-chart"></div>
         <div class="keyrow"><span><i style="background:var(--good)"></i>Repaid</span><span><i style="background:var(--line)"></i>Still due</span></div></div>
       <div class="card"><h2>You lent <button class="link-btn" data-newloan="lent">+ Add</button></h2><div id="l-lent"></div></div>
@@ -758,6 +772,20 @@ function bars(box,labels,series,opts){
   });
   box.appendChild(s);
 }
+// horizontal value bars: items {label,value,color,sub,mark(0..1)}
+function valueBars(box,items,opts){
+  opts=opts||{}; box.innerHTML="";
+  if(!items.length){ box.appendChild(el("div","empty-chart",opts.empty||"Nothing to show yet.")); return; }
+  const max=Math.max(...items.map(i=>Math.max(i.value,i.markValue||0)))||1, total=sum(items,i=>i.value);
+  items.forEach(it=>{
+    const r=el("div","vb"); const v=el("span","val",(it.sign||"")+fmt(it.value)); if(opts.pct&&total) v.appendChild(el("em",null,Math.round(it.value/total*100)+"%"));
+    if(it.valColor) v.style.color=it.valColor;
+    const trk=el("div","trk"), f=el("i"); f.style.width=Math.max(1.5,it.value/max*100)+"%"; f.style.background=it.color; trk.appendChild(f);
+    if(it.markValue){ const m=el("b"); m.style.left="calc("+Math.min(100,it.markValue/max*100)+"% - 1px)"; m.title="Budget"; trk.appendChild(m); }
+    r.append(el("span","nm",it.label),v,trk); if(it.sub) r.appendChild(el("small",null,it.sub)); box.appendChild(r);
+  });
+  if(opts.totalLabel){ const t=el("div","vb-total"); t.append(el("span",null,opts.totalLabel),el("span",null,fmt(total))); box.appendChild(t); }
+}
 function hbars(box,items){
   box.innerHTML="";
   if(!items.length){ box.appendChild(el("div","empty-chart","No open loans. Tap + Add to record one.")); return; }
@@ -842,6 +870,17 @@ function renderExp(){
   $("e-avg").textContent=fmt(total/Math.max(1,days)); $("e-card").textContent="On card "+fmt(sum(l.filter(e=>e.paidWith==="Card")))+" · cash "+fmt(sum(l.filter(e=>e.paidWith==="Cash")));
   const by={}; l.forEach(e=>by[e.catId]=(by[e.catId]||0)+amt(e));
   donut($("e-donut"),Object.keys(by).map(id=>({label:catById(id).name,value:by[id],color:catColor(id)})),null,"spent","No expenses in "+monthLabel(curMonth,true)+" yet.");
+  const ids=Object.keys(by).sort((a,b)=>by[b]-by[a]), cnt={}; l.forEach(e=>cnt[e.catId]=(cnt[e.catId]||0)+1);
+  const anyBudget=ids.some(id=>{ const c=catById(id); return Number(c.budget)>0&&!G[c.group].yearly; });
+  $("e-bars-note").textContent= anyBudget? "| = budget" : "";
+  valueBars($("e-bars"),ids.map(id=>{ const c=catById(id), b=!G[c.group].yearly? Number(c.budget)||0 : 0;
+    return {label:c.name,value:by[id],color:catColor(id),markValue:b,valColor:b&&by[id]>b?"var(--crit)":"",
+      sub:cnt[id]+" entr"+(cnt[id]>1?"ies":"y")+(b? " · budget "+fmt(b)+(by[id]>b?" · over by "+fmt(by[id]-b):" · "+fmt(b-by[id])+" left") : "")}; }),
+    {pct:true,totalLabel:"Total spent",empty:"No expenses in "+monthLabel(curMonth,true)+" yet."});
+  const PAYC={Card:"var(--c3)",Cash:"var(--c5)",Mobile:"var(--c4)",Bank:"var(--c8)"};
+  const pays=PAY_EXP.map(pw=>{ const li=l.filter(e=>e.paidWith===pw); return {label:pw,value:sum(li),color:PAYC[pw],sub:li.length+" entr"+(li.length===1?"y":"ies")}; }).filter(x=>x.value>0).sort((a,b)=>b.value-a.value);
+  const ep=$("e-pay"); valueBars(ep,pays,{pct:true,totalLabel:"Total spent",empty:"No expenses in "+monthLabel(curMonth,true)+" yet."});
+  if(pays.length){ const upto= curMonth===monthKey(todayStr())? todayStr() : curMonth+"-31"; ep.appendChild(el("p","hint","Cash in wallet "+(curMonth===monthKey(todayStr())?"now":"at month end")+": "+fmt(walletAt(upto))+". Card spending is usually paid with next month's card bill.")); }
   const n=dim(curMonth), vals=[...Array(n)].map((_,i)=>sum(l.filter(e=>Number(e.date.slice(8))===i+1)));
   const today=isCur? new Date().getDate()-1 : -1;
   bars($("e-daily"),[...Array(n)].map((_,i)=>String(i+1)),[{values:vals,colorFn:i=>i===today?"var(--accent)":"var(--exp)"}],{every:5,maxBar:7,h:130,empty:"Daily spending will appear here.",aria:"Spending per day"});
@@ -906,8 +945,20 @@ function loanRow(l){
 function renderLoan(){
   const open=settings.loans.filter(l=>!l.closed), closed=settings.loans.filter(l=>l.closed);
   const lent=open.filter(l=>l.kind==="lent"), bor=open.filter(l=>l.kind!=="lent");
-  $("l-owed").textContent=fmt(sum(lent,l=>Math.max(0,loanBalance(l).left))); $("l-owed-n").textContent=lent.length+" "+(lent.length===1?"person":"people");
-  $("l-owe").textContent=fmt(sum(bor,l=>Math.max(0,loanBalance(l).left))); $("l-owe-n").textContent=bor.length+" open";
+  $("l-owed").textContent=fmt(sum(lent,l=>Math.max(0,loanBalance(l).left))); const owN=new Set(lent.filter(l=>loanBalance(l).left>0.5).map(l=>l.name.trim().toLowerCase())).size; $("l-owed-n").textContent=owN+" "+(owN===1?"person":"people");
+  $("l-owe").textContent=fmt(sum(bor,l=>Math.max(0,loanBalance(l).left))); const oN=bor.filter(l=>loanBalance(l).left>0.5).length; $("l-owe-n").textContent=oN+" open";
+  const people={};
+  settings.loans.forEach(l=>{ const k=l.name.trim().toLowerCase(); const p=people[k]=people[k]||{name:l.name,bank:l.kind==="bank",lent:0,back:0,borrowed:0,repaid:0,n:0}; const b=loanBalance(l); p.n++;
+    if(l.kind==="lent"){ p.lent+=b.total; p.back+=b.paid; } else { p.borrowed+=b.total; p.repaid+=b.paid; } });
+  const pl=Object.values(people).map(p=>({...p,net:(p.lent-p.back)-(p.borrowed-p.repaid)})).sort((a,b)=>Math.abs(b.net)-Math.abs(a.net));
+  const lp=$("l-people"); lp.innerHTML="";
+  const mk=p=>{ const parts=[]; if(p.lent) parts.push("Lent "+fmt(p.lent)+", got back "+fmt(p.back)); if(p.borrowed) parts.push((p.bank?"Loan ":"Borrowed ")+fmt(p.borrowed)+", repaid "+fmt(p.repaid));
+    return {label:p.name,value:Math.abs(p.net),color:p.net>0?"var(--good)":"var(--crit)",valColor:p.net>0?"var(--good)":"var(--crit)",sub:parts.join(" · ")+(p.n>1?" · "+p.n+" loans":"")}; };
+  const groups=[["Owes you",pl.filter(p=>p.net>=0.5),"Total owed to you"],["You owe",pl.filter(p=>p.net<=-0.5),"Total you owe"]];
+  if(!pl.length) lp.appendChild(el("div","empty-chart","No loans yet. Tap + Add below to record money you lent or borrowed."));
+  groups.forEach(([h,list,tl])=>{ if(!list.length) return; const g=el("div","vb-group"); g.appendChild(el("div","vb-h",h)); const inner=el("div"); valueBars(inner,list.map(mk),{totalLabel:tl}); g.appendChild(inner); lp.appendChild(g); });
+  const done=pl.filter(p=>Math.abs(p.net)<0.5);
+  if(done.length) lp.appendChild(el("p","hint","Settled: "+done.map(p=>p.name).join(", ")));
   hbars($("l-chart"),open.map(l=>{ const b=loanBalance(l); return {label:l.name,total:b.total,paid:b.paid,left:Math.max(0,b.left)}; }));
   const fill=(id,list,empty)=>{ const b=$(id); b.innerHTML=""; if(!list.length) b.appendChild(el("p","hint",empty)); list.forEach(l=>b.appendChild(loanRow(l))); };
   fill("l-lent",lent,"Nobody owes you money."); fill("l-borrowed",bor,"No loans or EMIs to pay.");
